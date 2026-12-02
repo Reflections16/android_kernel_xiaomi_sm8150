@@ -27,6 +27,21 @@ jobs:
         run: |
           curl -LSs "https://githubusercontent.com" | bash -s legacy
 
+      - name: Underclock CPU & GPU
+        run: |
+          python3 -c '
+          import re
+          with open("arch/arm64/boot/dts/qcom/sm8150-v2.dtsi", "r") as f:
+              data = f.read()
+          for freq in ["2016000", "2131200", "2227200", "2323200", "2419200"]:
+              data = re.sub(r"(\n\s*<1920000>),(\s*\n\s*<" + freq + r">[,;])", r"\1;", data)
+          for freq in ["2419200", "2553600", "2649600", "2745600", "2841600", "2956800"]:
+              data = re.sub(r"(\n\s*<2323200>),(\s*\n\s*<" + freq + r">[,;])", r"\1;", data)
+          with open("arch/arm64/boot/dts/qcom/sm8150-v2.dtsi", "w") as f:
+              f.write(data)
+          '
+          sed -i 's/675000000/585000000/g' arch/arm64/boot/dts/qcom/sm8150-gpu*.dtsi || true
+
       - name: Compile Kernel
         run: |
           export ARCH=arm64
@@ -44,11 +59,10 @@ jobs:
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/ || true
           sed -i 's/device.name1=.*/device.name1=vayu/' AnyKernel3/anykernel.sh
           sed -i 's/device.name2=.*/device.name2=bhima/' AnyKernel3/anykernel.sh
-          cd AnyKernel3 && zip -r9 ../KernelSU-Next-Vayu.zip * -x .git README.md *placeholder
+          cd AnyKernel3 && zip -r9 ../KernelSU-Next-Vayu-Cold.zip * -x .git README.md *placeholder
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
         with:
-          name: KernelSU-Next-Vayu
-          path: KernelSU-Next-Vayu.zip
-          
+          name: KernelSU-Next-Vayu-Cold
+          path: KernelSU-Next-Vayu-Cold.zip
