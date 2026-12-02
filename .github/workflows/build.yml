@@ -10,7 +10,7 @@ jobs:
       - name: Build Kernel
         uses: dabao1955/kernel_build_action@main
         with:
-          kernel-url: https://github.com
+          kernel-url: https://github.com{{ github.repository }}
           kernel-branch: "17.0"
           arch: arm64
           config: vendor/vayu-perf_defconfig
