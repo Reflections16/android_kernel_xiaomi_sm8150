@@ -23,9 +23,42 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache clang lld llvm curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libncurses5-dev libssl-dev libxml2-utils lzop python3 unzip wget zip zstd
 
-      - name: Setup KernelSU-Next
+      - name: Setup KernelSU-Next & Manual Hooks
         run: |
           curl -LSs "https://githubusercontent.com" | bash -s legacy
+          python3 -c '
+          def patch_file(path, target, insertion, before=True):
+              with open(path, "r") as f:
+                  content = f.read()
+              if insertion.strip() in content:
+                  return
+              if before:
+                  content = content.replace(target, insertion + "\n" + target, 1)
+              else:
+                  content = content.replace(target, target + "\n" + insertion, 1)
+              with open(path, "w") as f:
+                  f.write(content)
+
+          # 1. fs/exec.c
+          patch_file("fs/exec.c", "static int do_execveat_common(", "#ifdef CONFIG_KSU\nextern bool ksu_execveat_hook __read_mostly;\nextern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\nextern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n#endif\n", before=True)
+          patch_file("fs/exec.c", "return __do_execve_file(fd, filename, argv, envp, flags, NULL);", "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_execveat_hook))\n\t\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n\telse\n\t\tksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);\n#endif", before=True)
+
+          # 2. fs/open.c
+          patch_file("fs/open.c", "SYSCALL_DEFINE3(faccessat,", "#ifdef CONFIG_KSU\nextern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);\n#endif\n", before=True)
+          patch_file("fs/open.c", "if (mode & ~S_IRWXO)", "#ifdef CONFIG_KSU\n\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n#endif", before=True)
+
+          # 3. fs/read_write.c
+          patch_file("fs/read_write.c", "ssize_t vfs_read(", "#ifdef CONFIG_KSU\nextern bool ksu_vfs_read_hook __read_mostly;\nextern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);\n#endif\n", before=True)
+          patch_file("fs/read_write.c", "if (!(file->f_mode & FMODE_READ))", "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_vfs_read_hook))\n\t\tksu_handle_vfs_read(&file, &buf, &count, &pos);\n#endif", before=True)
+
+          # 4. fs/stat.c
+          patch_file("fs/stat.c", "int vfs_statx(", "#ifdef CONFIG_KSU\nextern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);\n#endif\n", before=True)
+          patch_file("fs/stat.c", "if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |", "#ifdef CONFIG_KSU\n\tksu_handle_stat(&dfd, &filename, &flags);\n#endif", before=True)
+
+          # 5. drivers/input/input.c
+          patch_file("drivers/input/input.c", "void input_event(", "#ifdef CONFIG_KSU\nextern bool ksu_input_hook __read_mostly;\nextern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n#endif\n", before=True)
+          patch_file("drivers/input/input.c", "if (is_event_supported(type, dev->evbit, EV_MAX)) {", "#ifdef CONFIG_KSU\n\tif (unlikely(ksu_input_hook))\n\t\tksu_handle_input_handle_event(&type, &code, &value);\n#endif", before=False)
+          '
 
       - name: Underclock CPU & GPU
         run: |
@@ -33,14 +66,12 @@ jobs:
           import re
           with open("arch/arm64/boot/dts/qcom/sm8150-v2.dtsi", "r") as f:
               data = f.read()
-          for freq in ["2016000", "2131200", "2227200", "2323200", "2419200"]:
-              data = re.sub(r"(\n\s*<1920000>),(\s*\n\s*<" + freq + r">[,;])", r"\1;", data)
-          for freq in ["2419200", "2553600", "2649600", "2745600", "2841600", "2956800"]:
-              data = re.sub(r"(\n\s*<2323200>),(\s*\n\s*<" + freq + r">[,;])", r"\1;", data)
+          data = re.sub(r"(<1920000>),\s*<2016000>[\s\S]*?<2419200>;", r"\1;", data)
+          data = re.sub(r"(<2323200>),\s*<2419200>[\s\S]*?<2956800>;", r"\1;", data)
           with open("arch/arm64/boot/dts/qcom/sm8150-v2.dtsi", "w") as f:
               f.write(data)
           '
-          sed -i 's/675000000/585000000/g' arch/arm64/boot/dts/qcom/sm8150-gpu*.dtsi || true
+          sed -i 's/qcom,gpu-freq = <675000000>;/qcom,gpu-freq = <585000000>;/g' arch/arm64/boot/dts/qcom/sm8150-gpu*.dtsi || true
 
       - name: Compile Kernel
         run: |
@@ -59,6 +90,8 @@ jobs:
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/ || true
           sed -i 's/device.name1=.*/device.name1=vayu/' AnyKernel3/anykernel.sh
           sed -i 's/device.name2=.*/device.name2=bhima/' AnyKernel3/anykernel.sh
+          sed -i 's|BLOCK=.*|BLOCK=/dev/block/bootdevice/by-name/boot;|' AnyKernel3/anykernel.sh
+          sed -i 's/IS_SLOT_DEVICE=.*/IS_SLOT_DEVICE=auto;/' AnyKernel3/anykernel.sh
           cd AnyKernel3 && zip -r9 ../KernelSU-Next-Vayu-Cold.zip * -x .git README.md *placeholder
 
       - name: Upload Kernel Zip
