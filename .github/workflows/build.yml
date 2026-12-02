@@ -7,28 +7,21 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout kernel source
-        uses: actions/checkout@v4
-        with:
-          depth: 1
-
       - name: Build Kernel
         uses: dabao1955/kernel_build_action@main
         with:
-          kernel-dir: .
+          kernel-url: https://github.com
+          kernel-branch: "17.0"
           arch: arm64
           config: vendor/vayu-perf_defconfig
-          clang: neutron
           ksu: true
           ksu-url: https://githubusercontent.com
-          ksu-branch: legacy
+          ksu-version: legacy
           anykernel3: true
           anykernel3-url: https://github.com
-          device: vayu
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
         with:
           name: KernelSU-Next-Vayu
-          path: AnyKernel3/*.zip
-          
+          path: build/*.zip
