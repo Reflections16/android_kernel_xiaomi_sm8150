@@ -7,26 +7,49 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout Source
+      - name: Checkout Kernel Source
         uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 1
 
-      - name: Build Kernel
-        uses: dabao1955/kernel_build_action@main
-        with:
-          kernel-dir: .
-          arch: arm64
-          config: vendor/vayu-perf_defconfig
-          ksu: true
-          ksu-url: https://githubusercontent.com
-          ksu-version: legacy
-          anykernel3: true
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex libncurses5-dev libssl-dev libxml2-utils lzop python3 unzip wget zip zstd
+
+      - name: Setup Neutron Clang
+        run: |
+          mkdir -p clang && cd clang
+          bash <(curl -s "https://githubusercontent.com") -S
+
+      - name: Setup KernelSU-Next
+        run: |
+          curl -LSs "https://githubusercontent.com" | bash -s legacy
+
+      - name: Compile Kernel
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          CONFIG=$(find arch/arm64/configs/ -name "*vayu*defconfig" | head -n 1 | sed 's|arch/arm64/configs/||')
+          echo "Using config: $CONFIG"
+          echo "CONFIG_KSU=y" >> arch/arm64/configs/$CONFIG
+          echo "CONFIG_KSU_WITH_KPROBES=n" >> arch/arm64/configs/$CONFIG
+          make O=out CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- $CONFIG
+          make -j$(nproc --all) O=out CC=clang LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Pack AnyKernel3
+        run: |
+          git clone --depth=1 https://github.com
+          cp out/arch/arm64/boot/Image.gz-dtb AnyKernel3/ || cp out/arch/arm64/boot/Image AnyKernel3/
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/ || true
+          sed -i 's/device.name1=.*/device.name1=vayu/' AnyKernel3/anykernel.sh
+          sed -i 's/device.name2=.*/device.name2=bhima/' AnyKernel3/anykernel.sh
+          cd AnyKernel3 && zip -r9 ../KernelSU-Next-Vayu.zip * -x .git README.md *placeholder
 
       - name: Upload Kernel Zip
         uses: actions/upload-artifact@v4
         with:
           name: KernelSU-Next-Vayu
-          path: build/*.zip
+          path: KernelSU-Next-Vayu.zip
           
