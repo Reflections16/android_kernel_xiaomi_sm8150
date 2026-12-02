@@ -17,10 +17,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libncurses5-dev libssl-dev libxml2-utils lzop python3 unzip wget zip zstd
 
-      - name: Setup Neutron Clang
+      - name: Setup Clang
         run: |
-          mkdir -p clang && cd clang
-          bash <(curl -s "https://githubusercontent.com") -S
+          mkdir -p clang
+          wget -q https://googlesource.com -O clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          rm clang.tar.gz
 
       - name: Setup KernelSU-Next
         run: |
@@ -50,3 +52,4 @@ jobs:
         with:
           name: KernelSU-Next-Vayu
           path: KernelSU-Next-Vayu.zip
+          
