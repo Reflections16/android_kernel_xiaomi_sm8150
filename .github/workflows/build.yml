@@ -15,7 +15,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex libncurses5-dev libssl-dev libxml2-utils lzop python3 unzip wget zip zstd
+          sudo apt-get install -y bc bison build-essential ccache curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi libncurses5-dev libssl-dev libxml2-utils lzop python3 unzip wget zip zstd
 
       - name: Setup Neutron Clang
         run: |
